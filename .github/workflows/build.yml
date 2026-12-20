@@ -22,4 +22,4 @@ jobs:
         with:
           tag_name: latest
           name: Plus Client (latest)
-          files: build/libs/plus-client-1.0.0.jar
+          files: build/libs/plus-client-2.0.0.jar
