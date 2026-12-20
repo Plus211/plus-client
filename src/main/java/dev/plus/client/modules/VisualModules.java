@@ -6,6 +6,7 @@ import dev.plus.client.core.Module;
 import dev.plus.client.core.Setting;
 import dev.plus.client.mixin.GameRendererAccessor;
 import dev.plus.client.mixin.ItemInHandRendererAccessor;
+import dev.plus.client.mixin.OptionInstanceAccessor;
 import dev.plus.client.util.Proj;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.player.Player;
@@ -26,6 +27,7 @@ public final class VisualModules {
         l.add(new Fog());
         l.add(new JumpCircle());
         l.add(new HatCircle());
+        l.add(new Fullbright());
         return l;
     }
 
@@ -93,6 +95,9 @@ public final class VisualModules {
         public void onTick() {
             if (mc.player == null) return;
             ItemInHandRendererAccessor a = acc();
+            // Chi giu chieu cao khi vat pham dang hien thi trung voi vat pham dang cam.
+            // Khi doi vat pham, de game tu chay hieu ung doi tay (neu khong se bi ket hinh cu).
+            if (!net.minecraft.world.item.ItemStack.isSameItem(a.plus$getMainHandItem(), mc.player.getMainHandItem())) return;
             float h = height.f();
             a.plus$setMainHandHeight(h);
             a.plus$setOMainHandHeight(h);
@@ -192,6 +197,37 @@ public final class VisualModules {
                     Proj.dot(g, c.add(Math.cos(ang) * radius.d(), 0, Math.sin(ang) * radius.d()), pt, 2, 0xFFD8C8FF);
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ Fullbright (kieu gamma, khong phai night vision)
+    public static final class Fullbright extends Module {
+        private final Setting gamma = num("Gamma", 12, 2, 15);
+        private Double old;
+
+        public Fullbright() {
+            super("Fullbright", Category.VISUAL);
+        }
+
+        private void apply(double v) {
+            ((OptionInstanceAccessor) (Object) mc.options.gamma()).plus$setValue(v);
+        }
+
+        @Override
+        public void onEnable() {
+            old = mc.options.gamma().get();
+            apply(gamma.d());
+        }
+
+        @Override
+        public void onTick() {
+            apply(gamma.d());
+        }
+
+        @Override
+        public void onDisable() {
+            apply(old == null ? 0.5 : old);
+            old = null;
         }
     }
 }

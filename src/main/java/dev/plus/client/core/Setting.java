@@ -5,14 +5,29 @@ public class Setting {
     public final double min;
     public final double max;
     public final boolean bool;
+    public final String[] modes;
     public double value;
 
     public Setting(String name, double def, double min, double max, boolean bool) {
+        this(name, def, min, max, bool, null);
+    }
+
+    public Setting(String name, double def, double min, double max, boolean bool, String[] modes) {
         this.name = name;
         this.value = def;
         this.min = min;
         this.max = max;
         this.bool = bool;
+        this.modes = modes;
+    }
+
+    public boolean isMode() {
+        return modes != null;
+    }
+
+    public String modeName() {
+        int i = Math.max(0, Math.min(modes.length - 1, i()));
+        return modes[i];
     }
 
     public boolean on() {

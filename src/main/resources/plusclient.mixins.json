@@ -3,12 +3,12 @@
   "package": "dev.plus.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "ClientPacketListenerMixin",
     "EntityMixin",
     "LivingEntityMixin",
     "AbstractContainerScreenAccessor",
     "GameRendererAccessor",
-    "ItemInHandRendererAccessor"
+    "ItemInHandRendererAccessor",
+    "OptionInstanceAccessor"
   ],
   "injectors": {
     "defaultRequire": 0

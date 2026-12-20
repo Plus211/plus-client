@@ -5,7 +5,8 @@ public enum Category {
     UTILITY("Utility"),
     ESP("ESP"),
     VISUAL("Visual"),
-    DONUT("Donut");
+    DONUT("Donut"),
+    HUD("HUD");
 
     public final String label;
 

@@ -45,7 +45,6 @@ public final class CombatModules {
         l.add(new STap());
         l.add(new TriggerBot());
         l.add(new JumpReset());
-        l.add(new KnockbackDisplacement());
         l.add(new HoverTotem());
         l.add(new DoubleTotem());
         l.add(new InvTotem());
@@ -305,21 +304,40 @@ public final class CombatModules {
         }
     }
 
-    // ------------------------------------------------------------------ Crystal Macro
+    // ------------------------------------------------------------------ Crystal Macro (2 trong 1: dat obsidian + crystal)
     public static final class CrystalMacro extends Module {
         private final Setting delay = num("BreakDelay", 2, 1, 10);
+        private final Setting obsidian = bool("PlaceObsidian", true);
         private int t;
+        private BlockPos pending;
 
         public CrystalMacro() {
             super("Crystal Macro", Category.COMBAT);
         }
 
         @Override
+        public void onDisable() {
+            pending = null;
+            t = 0;
+        }
+
+        @Override
         public void onTick() {
-            if (!U.ready() || mc.screen != null) return;
-            boolean holding = mc.player.getMainHandItem().is(Items.END_CRYSTAL) || mc.player.getOffhandItem().is(Items.END_CRYSTAL);
-            if (!holding || !mc.options.keyUse.isDown()) {
+            if (!U.ready() || mc.screen != null) {
+                pending = null;
+                return;
+            }
+            boolean mainC = mc.player.getMainHandItem().is(Items.END_CRYSTAL);
+            boolean offC = mc.player.getOffhandItem().is(Items.END_CRYSTAL);
+            if (!(mainC || offC) || !mc.options.keyUse.isDown()) {
                 t = 0;
+                pending = null;
+                return;
+            }
+            InteractionHand h = mainC ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+            if (pending != null) {
+                if (mc.level.getBlockState(pending).is(Blocks.OBSIDIAN)) U.useOn(pending, Direction.UP, h);
+                pending = null;
                 return;
             }
             if (++t < delay.i()) return;
@@ -328,18 +346,31 @@ public final class CombatModules {
                 U.attack(c);
                 return;
             }
-            if (mc.hitResult instanceof BlockHitResult br && br.getType() == HitResult.Type.BLOCK) {
-                BlockPos p = br.getBlockPos();
-                BlockState s = mc.level.getBlockState(p);
-                if ((s.is(Blocks.OBSIDIAN) || s.is(Blocks.BEDROCK)) && br.getDirection() == Direction.UP
-                        && mc.level.getBlockState(p.above()).isAir()) {
-                    InteractionHand h = mc.player.getMainHandItem().is(Items.END_CRYSTAL) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+            if (!(mc.hitResult instanceof BlockHitResult br) || br.getType() != HitResult.Type.BLOCK) return;
+            BlockPos p = br.getBlockPos();
+            BlockState s = mc.level.getBlockState(p);
+            boolean base = s.is(Blocks.OBSIDIAN) || s.is(Blocks.BEDROCK);
+            if (base) {
+                if (br.getDirection() == Direction.UP && mc.level.getBlockState(p.above()).isAir()) {
                     AABB box = new AABB(p.above()).expandTowards(0, 1, 0);
                     if (mc.level.getEntities((Entity) null, box, e -> !e.isSpectator()).isEmpty()) {
                         U.useOn(p, Direction.UP, h);
                     }
                 }
+                return;
             }
+            if (!obsidian.on()) return;
+            int ob = U.hotbar(Items.OBSIDIAN);
+            if (ob < 0) return;
+            BlockPos target = p.relative(br.getDirection());
+            if (!mc.level.getBlockState(target).isAir() || !mc.level.getBlockState(target.above()).isAir()) return;
+            AABB box = new AABB(target).expandTowards(0, 1, 0);
+            if (!mc.level.getEntities((Entity) null, box, e -> !e.isSpectator()).isEmpty()) return;
+            int prev = U.selected();
+            U.select(ob);
+            boolean ok = U.useOn(p, br.getDirection(), InteractionHand.MAIN_HAND);
+            U.select(prev);
+            if (ok) pending = target;
         }
     }
 
@@ -489,37 +520,6 @@ public final class CombatModules {
         public void onDisable() {
             if (jumping) mc.options.keyJump.setDown(false);
             jumping = false;
-        }
-    }
-
-    // ------------------------------------------------------------------ Knockback Displacement
-    public static final class KnockbackDisplacement extends Module {
-        private final Setting h = num("Horizontal%", 40, 0, 100);
-        private final Setting v = num("Vertical%", 100, 0, 100);
-
-        public KnockbackDisplacement() {
-            super("Knockback Displacement", Category.COMBAT);
-        }
-
-        private void sync() {
-            Hooks.kbOn = true;
-            Hooks.kbH = h.d() / 100.0;
-            Hooks.kbV = v.d() / 100.0;
-        }
-
-        @Override
-        public void onEnable() {
-            sync();
-        }
-
-        @Override
-        public void onTick() {
-            sync();
-        }
-
-        @Override
-        public void onDisable() {
-            Hooks.kbOn = false;
         }
     }
 

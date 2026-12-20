@@ -8,9 +8,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-/** Luu/doc gia tri cai dat cua module (khong luu trang thai bat/tat de an toan). */
+/** Luu/doc cai dat module, phim tat va trang thai GUI (khong luu trang thai bat/tat de an toan). */
 public final class Config {
     private Config() {}
+
+    public static int guiCat = 0;
 
     private static Path file() {
         return FabricLoader.getInstance().getConfigDir().resolve("plusclient.properties");
@@ -18,6 +20,10 @@ public final class Config {
 
     private static String key(Module m, Setting s) {
         return (m.name + "." + s.name).replace(' ', '_');
+    }
+
+    private static String bindKey(Module m) {
+        return ("bind." + m.name).replace(' ', '_');
     }
 
     public static void load(ModuleManager mm) {
@@ -37,6 +43,20 @@ public final class Config {
                     } catch (NumberFormatException ignored) {
                     }
                 }
+                String b = p.getProperty(bindKey(m));
+                if (b != null) {
+                    try {
+                        m.bind = Integer.parseInt(b);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            String c = p.getProperty("gui.cat");
+            if (c != null) {
+                try {
+                    guiCat = Math.max(0, Math.min(Category.values().length - 1, Integer.parseInt(c)));
+                } catch (NumberFormatException ignored) {
+                }
             }
         } catch (Exception e) {
             e.printStackTrace();
@@ -48,7 +68,9 @@ public final class Config {
             Properties p = new Properties();
             for (Module m : mm.all) {
                 for (Setting s : m.settings) p.setProperty(key(m, s), String.valueOf(s.value));
+                p.setProperty(bindKey(m), String.valueOf(m.bind));
             }
+            p.setProperty("gui.cat", String.valueOf(guiCat));
             try (OutputStream out = Files.newOutputStream(file())) {
                 p.store(out, "Plus Client settings");
             }

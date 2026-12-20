@@ -2,32 +2,47 @@ package dev.plus.client.gui;
 
 import dev.plus.client.PlusClient;
 import dev.plus.client.core.Category;
+import dev.plus.client.core.Config;
 import dev.plus.client.core.Module;
 import dev.plus.client.core.Setting;
 import dev.plus.client.util.Draw;
+import dev.plus.client.util.Keys;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
-/** ClickGUI kinh mo, bo tron. Doc chuot bang GLFW nen khong phu thuoc chu ky ham input cua tung ban MC. */
+/**
+ * ClickGUI neon tim: sidebar danh muc, o tim kiem, danh sach module (co mo ta + nut bat/tat),
+ * bang cai dat ben phai (phim tat, slider, mode, toggle).
+ * Doc chuot/phim bang GLFW nen khong phu thuoc chu ky ham input cua tung ban Minecraft.
+ */
 public class ClickGui extends Screen {
-    private static final int FILL = 0xC0221844;
-    private static final int BORDER = 0x66C9B6FF;
-    private static final int ACCENT = 0xAA8B5CF6;
-    private static final int SOFT = 0x2AFFFFFF;
+    private static final int PURPLE = 0xFF7C4DFF;
+    private static final int LILAC = 0xFFB48CFF;
+    private static final int PANEL = 0xF0120A22;
     private static final int WHITE = 0xFFFFFFFF;
-    private static final int GREY = 0xFFC9C9D8;
+    private static final int GREY = 0xFFB8A9E8;
 
-    private Category cat = Category.COMBAT;
-    private Module open;
+    private int catIndex = Config.guiCat;
+    private Module selected;
+    private String query = "";
+    private boolean searchFocus;
+    private boolean listening;
+
+    private double scrollList;
+    private double scrollSet;
+    private int listContent;
+    private int setContent;
+    private int lastSetX = Integer.MAX_VALUE;
+
     private Setting drag;
     private int dragX;
     private int dragW;
-    private double scroll;
-    private int contentH;
     private boolean prevDown;
     private boolean moved;
     private boolean pressEdge;
@@ -35,6 +50,10 @@ public class ClickGui extends Screen {
     private int pressX;
     private int pressY;
     private int lastY;
+    private int scrollTarget;
+
+    private final boolean[] prevKeys = new boolean[GLFW.GLFW_KEY_LAST + 1];
+    private boolean keysInit;
 
     public ClickGui() {
         super(Component.literal("Plus Client"));
@@ -42,7 +61,8 @@ public class ClickGui extends Screen {
 
     @Override
     public void removed() {
-        dev.plus.client.core.Config.save(PlusClient.modules);
+        Config.guiCat = catIndex;
+        Config.save(PlusClient.modules);
     }
 
     @Override
@@ -52,7 +72,8 @@ public class ClickGui extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll -= scrollY * 16;
+        if (mouseX >= lastSetX) scrollSet -= scrollY * 16;
+        else scrollList -= scrollY * 16;
         return true;
     }
 
@@ -60,9 +81,89 @@ public class ClickGui extends Screen {
         return px >= x && px < x + w && py >= y && py < y + h;
     }
 
+    private static int lerpColor(int a, int b, float t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, aa = (a >>> 24) & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255, ba = (b >>> 24) & 255;
+        int r = (int) (ar + (br - ar) * t), g = (int) (ag + (bg - ag) * t);
+        int bl = (int) (ab + (bb - ab) * t), al = (int) (aa + (ba - aa) * t);
+        return (al << 24) | (r << 16) | (g << 8) | bl;
+    }
+
+    private static String fit(String s, int maxW) {
+        if (Draw.width(s) <= maxW) return s;
+        while (s.length() > 1 && Draw.width(s + "..") > maxW) s = s.substring(0, s.length() - 1);
+        return s + "..";
+    }
+
+    private void crown(GuiGraphics g, int x, int y) {
+        g.fill(x, y, x + 3, y + 7, LILAC);
+        g.fill(x + 8, y - 2, x + 11, y + 7, LILAC);
+        g.fill(x + 16, y, x + 19, y + 7, LILAC);
+        g.fill(x, y + 7, x + 19, y + 12, PURPLE);
+        g.fill(x + 8, y + 8, x + 11, y + 11, WHITE);
+    }
+
+    private void pill(GuiGraphics g, int x, int y, float t) {
+        Draw.rr(g, x, y, 26, 12, 6, lerpColor(0x66FFFFFF, LILAC, t));
+        int kx = x + 2 + (int) (14 * t);
+        Draw.rr(g, kx, y + 2, 8, 8, 4, lerpColor(WHITE, PURPLE, t));
+    }
+
+    private void pollKeys(long win) {
+        boolean first = !keysInit;
+        for (int k = GLFW.GLFW_KEY_SPACE; k <= GLFW.GLFW_KEY_LAST; k++) {
+            boolean d = GLFW.glfwGetKey(win, k) == GLFW.GLFW_PRESS;
+            if (d && !prevKeys[k] && !first) onKey(k);
+            prevKeys[k] = d;
+        }
+        keysInit = true;
+    }
+
+    private void onKey(int k) {
+        if (listening && selected != null) {
+            if (k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_BACKSPACE) selected.bind = 0;
+            else if (k != GLFW.GLFW_KEY_ESCAPE && k != GLFW.GLFW_KEY_RIGHT_SHIFT) selected.bind = k;
+            listening = false;
+            return;
+        }
+        if (searchFocus) {
+            if (k == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!query.isEmpty()) query = query.substring(0, query.length() - 1);
+            } else if (k == GLFW.GLFW_KEY_SPACE) {
+                query += " ";
+            } else if (k >= GLFW.GLFW_KEY_A && k <= GLFW.GLFW_KEY_Z) {
+                query += (char) ('a' + (k - GLFW.GLFW_KEY_A));
+            } else if (k >= GLFW.GLFW_KEY_0 && k <= GLFW.GLFW_KEY_9) {
+                query += (char) ('0' + (k - GLFW.GLFW_KEY_0));
+            }
+            selected = null;
+            scrollList = 0;
+        }
+    }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         long win = GLFW.glfwGetCurrentContext();
+        int w = this.width;
+        int h = this.height;
+        int pw = Math.min(w - 8, 480);
+        int ph = Math.min(h - 8, 280);
+        int px = (w - pw) / 2;
+        int py = (h - ph) / 2;
+        int sbW = 82;
+        int bodyX = px + sbW + 10;
+        int bodyW = pw - sbW - 16;
+        int listW = (int) (bodyW * 0.5);
+        int setX = bodyX + listW + 6;
+        int setW = bodyW - listW - 6;
+        int topY = py + 8;
+        int colY = py + 32;
+        int colH = ph - 32 - 22;
+        int viewY = colY + 20;
+        int viewH = colH - 22;
+        lastSetX = setX;
+
+        // ---------------- input chuot
         boolean down = GLFW.glfwGetMouseButton(win, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
         pressEdge = false;
         clickPending = false;
@@ -72,10 +173,14 @@ public class ClickGui extends Screen {
             pressY = my;
             lastY = my;
             moved = false;
+            scrollTarget = mx >= setX ? 1 : (mx >= bodyX ? 0 : 2);
         } else if (down) {
             if (drag == null) {
                 if (Math.abs(my - pressY) > 5) moved = true;
-                if (moved) scroll -= (my - lastY);
+                if (moved) {
+                    if (scrollTarget == 1) scrollSet -= (my - lastY);
+                    else if (scrollTarget == 0) scrollList -= (my - lastY);
+                }
                 lastY = my;
             }
         } else if (prevDown) {
@@ -83,7 +188,6 @@ public class ClickGui extends Screen {
             drag = null;
         }
         prevDown = down;
-
         if (drag != null && down) {
             double f = Math.max(0, Math.min(1, (mx - dragX) / (double) dragW));
             double v = drag.min + f * (drag.max - drag.min);
@@ -91,110 +195,203 @@ public class ClickGui extends Screen {
             double step = range >= 20 ? 1 : (range >= 5 ? 0.1 : 0.01);
             drag.value = Math.max(drag.min, Math.min(drag.max, Math.round(v / step) * step));
         }
+        pollKeys(win);
 
-        int w = this.width;
-        int h = this.height;
-        g.fill(0, 0, w, h, 0x99080812);
-        int pw = Math.min(w - 10, 340);
-        int ph = Math.min(h - 10, 260);
-        int px = (w - pw) / 2;
-        int py = (h - ph) / 2;
-        Draw.glass(g, px, py, pw, ph, 10, FILL, BORDER);
+        // ---------------- nen + khung
+        g.fill(0, 0, w, h, 0xAA06030F);
+        for (int i = 4; i >= 1; i--) {
+            int a = 0x16 * (5 - i);
+            Draw.rr(g, px - i, py - i, pw + 2 * i, ph + 2 * i, 12 + i, (a << 24) | 0x8A5CFF);
+        }
+        Draw.glass(g, px, py, pw, ph, 12, PANEL, PURPLE);
+        Draw.rr(g, px + 4, py + 4, sbW, ph - 8, 10, 0x55000000);
 
-        Draw.text(g, "Plus Client", px + 12, py + 10, WHITE);
-        int count = 0;
-        for (Module m : PlusClient.modules.all) if (m.enabled) count++;
-        String cs = count + " on";
-        Draw.text(g, cs, px + pw - 30 - Draw.width(cs), py + 10, 0xFFC9B6FF);
-        Draw.text(g, "x", px + pw - 18, py + 10, WHITE);
-        if (clickPending && hit(pressX, pressY, px + pw - 26, py + 4, 22, 18)) {
+        // logo
+        crown(g, px + 10, py + 12);
+        Draw.text(g, "PLUS", px + 34, py + 9, LILAC);
+        Draw.text(g, "CLIENT", px + 34, py + 20, WHITE);
+
+        // danh muc
+        Category[] cats = Category.values();
+        catIndex = Math.max(0, Math.min(cats.length - 1, catIndex));
+        for (int i = 0; i < cats.length; i++) {
+            int y = py + 46 + i * 22;
+            boolean sel = i == catIndex && query.isEmpty();
+            if (sel) Draw.rr(g, px + 8, y, sbW - 8, 19, 8, PURPLE);
+            Draw.text(g, cats[i].label, px + 16, y + 6, sel ? WHITE : GREY);
+            String cnt = String.valueOf(PlusClient.modules.of(cats[i]).size());
+            Draw.text(g, cnt, px + sbW - 8 - Draw.width(cnt), y + 6, sel ? WHITE : 0xFF7F72A8);
+            if (clickPending && hit(pressX, pressY, px + 8, y, sbW - 8, 19)) {
+                catIndex = i;
+                query = "";
+                selected = null;
+                scrollList = 0;
+                scrollSet = 0;
+                searchFocus = false;
+                listening = false;
+            }
+        }
+
+        // o tim kiem
+        int sx = bodyX;
+        int sw = bodyW - 50;
+        if (clickPending) {
+            boolean inSearch = hit(pressX, pressY, sx, topY, sw, 18);
+            if (inSearch != searchFocus) listening = false;
+            searchFocus = inSearch;
+        }
+        Draw.rr(g, sx, topY, sw, 18, 8, searchFocus ? LILAC : 0xFF4A3590);
+        Draw.rr(g, sx + 1, topY + 1, sw - 2, 16, 7, 0xFF0E0719);
+        String shown;
+        int shownColor;
+        if (query.isEmpty() && !searchFocus) {
+            shown = "Search modules...";
+            shownColor = 0xFF7F72A8;
+        } else {
+            boolean caret = (System.currentTimeMillis() / 500) % 2 == 0;
+            shown = query + (searchFocus && caret ? "_" : "");
+            shownColor = WHITE;
+        }
+        Draw.text(g, fit(shown, sw - 12), sx + 7, topY + 5, shownColor);
+
+        // nut dong
+        int cx = px + pw - 30;
+        Draw.rr(g, cx, topY, 22, 18, 7, 0xFF2A1A55);
+        Draw.text(g, "x", cx + 8, topY + 5, WHITE);
+        if (clickPending && hit(pressX, pressY, cx, topY, 22, 18)) {
             this.onClose();
             return;
         }
 
-        Category[] cats = Category.values();
-        int gap = 6;
-        int tw = (pw - 20 - gap * (cats.length - 1)) / cats.length;
-        int ty = py + 26;
-        for (int i = 0; i < cats.length; i++) {
-            int x = px + 10 + i * (tw + gap);
-            boolean sel = cats[i] == cat;
-            Draw.rr(g, x, ty, tw, 18, 8, sel ? ACCENT : SOFT);
-            String label = cats[i].label;
-            Draw.text(g, label, x + (tw - Draw.width(label)) / 2, ty + 5, WHITE);
-            if (clickPending && hit(pressX, pressY, x, ty, tw, 18) && cats[i] != cat) {
-                cat = cats[i];
-                scroll = 0;
-                open = null;
+        // ---------------- danh sach module
+        List<Module> mods = new ArrayList<>();
+        if (query.isEmpty()) {
+            mods = PlusClient.modules.of(cats[catIndex]);
+        } else {
+            for (Module m : PlusClient.modules.all) {
+                if (m.name.toLowerCase(Locale.ROOT).contains(query)) mods.add(m);
             }
         }
+        if (selected == null && !mods.isEmpty()) selected = mods.get(0);
 
-        int lx = px + 10;
-        int ly = py + 52;
-        int lw = pw - 20;
-        int lh = ph - 62;
-        double maxScroll = Math.max(0, contentH - lh);
-        scroll = Math.max(0, Math.min(maxScroll, scroll));
-        boolean pressInList = pressY >= ly && pressY < ly + lh;
+        Draw.rr(g, bodyX, colY, listW, colH, 8, 0x44000000);
+        Draw.text(g, query.isEmpty() ? cats[catIndex].label : "Ket qua", bodyX + 8, colY + 6, WHITE);
+        String cntTxt = mods.size() + " modules";
+        Draw.text(g, cntTxt, bodyX + listW - 8 - Draw.width(cntTxt), colY + 6, GREY);
 
-        g.enableScissor(lx, ly, lx + lw, ly + lh);
-        int y = ly - (int) scroll;
-        for (Module m : PlusClient.modules.of(cat)) {
-            int rh = 24;
-            Draw.rr(g, lx, y, lw, rh, 8, m.enabled ? ACCENT : SOFT);
-            Draw.text(g, m.name, lx + 10, y + 8, WHITE);
-            boolean hasSettings = !m.settings.isEmpty();
-            if (hasSettings) Draw.text(g, open == m ? "v" : ">", lx + lw - 16, y + 8, GREY);
-            int pillX = lx + lw - 50;
-            Draw.rr(g, pillX, y + 7, 24, 10, 5, m.enabled ? WHITE : 0x55FFFFFF);
-            int knobX = m.enabled ? pillX + 14 : pillX + 2;
-            Draw.rr(g, knobX, y + 9, 8, 6, 3, m.enabled ? 0xFF7C4DFF : WHITE);
-            if (clickPending && pressInList && hit(pressX, pressY, lx, y, lw, rh)) {
-                if (hasSettings && pressX >= lx + lw - 24) open = (open == m) ? null : m;
-                else m.toggle();
+        scrollList = Math.max(0, Math.min(Math.max(0, listContent - viewH(viewH)), scrollList));
+        boolean pressInView = pressY >= viewY && pressY < viewY + viewH;
+        g.enableScissor(bodyX, viewY, bodyX + listW, viewY + viewH);
+        int y = viewY - (int) scrollList;
+        int rowH = 28;
+        for (Module m : mods) {
+            m.anim += ((m.enabled ? 1f : 0f) - m.anim) * 0.35f;
+            if (y + rowH > viewY && y < viewY + viewH) {
+                boolean sel = m == selected;
+                Draw.rr(g, bodyX + 4, y, listW - 8, rowH, 7, sel ? 0xFF2B1B58 : 0xFF181029);
+                if (sel) Draw.outline(g, bodyX + 4, y, bodyX + listW - 4, y + rowH, 0x887C4DFF);
+                Draw.text(g, fit(m.name, listW - 62), bodyX + 12, y + 4, WHITE);
+                Draw.text(g, fit(m.desc, listW - 62), bodyX + 12, y + 16, GREY);
+                pill(g, bodyX + listW - 38, y + 8, m.anim);
+                if (clickPending && pressInView && hit(pressX, pressY, bodyX + 4, y, listW - 8, rowH)) {
+                    if (pressX >= bodyX + listW - 46) m.toggle();
+                    else {
+                        selected = m;
+                        scrollSet = 0;
+                        listening = false;
+                    }
+                }
             }
-            y += rh + 4;
+            y += rowH + 3;
+        }
+        listContent = y + (int) scrollList - viewY;
+        g.disableScissor();
 
-            if (open == m) {
-                for (Setting s : m.settings) {
-                    if (s.bool) {
-                        int sh = 18;
-                        Draw.rr(g, lx + 8, y, lw - 16, sh, 6, 0x22FFFFFF);
-                        Draw.text(g, s.name, lx + 16, y + 5, GREY);
-                        int px2 = lx + lw - 16 - 22;
-                        Draw.rr(g, px2, y + 4, 20, 10, 5, s.on() ? WHITE : 0x55FFFFFF);
-                        Draw.rr(g, s.on() ? px2 + 11 : px2 + 2, y + 6, 7, 6, 3, s.on() ? 0xFF7C4DFF : WHITE);
-                        if (clickPending && pressInList && hit(pressX, pressY, lx + 8, y, lw - 16, sh)) {
+        // ---------------- bang cai dat
+        Draw.rr(g, setX, colY, setW, colH, 8, 0x44000000);
+        if (selected != null) {
+            Module m = selected;
+            Draw.text(g, fit(m.name + " Settings", setW - 16), setX + 8, colY + 6, WHITE);
+            scrollSet = Math.max(0, Math.min(Math.max(0, setContent - viewH(viewH)), scrollSet));
+            g.enableScissor(setX, viewY, setX + setW, viewY + viewH);
+            int sy = viewY - (int) scrollSet;
+            int rx = setX + 4;
+            int rw = setW - 8;
+
+            // dong phim tat
+            if (sy + 22 > viewY && sy < viewY + viewH) {
+                Draw.rr(g, rx, sy, rw, 20, 6, 0xFF181029);
+                Draw.text(g, "Bind", rx + 8, sy + 6, GREY);
+                String bn = listening ? "Bam phim..." : Keys.name(m.bind);
+                int bw = Draw.width(bn) + 12;
+                Draw.rr(g, rx + rw - bw - 4, sy + 3, bw, 14, 6, listening ? PURPLE : 0xFF2B1B58);
+                Draw.text(g, bn, rx + rw - bw + 2, sy + 6, WHITE);
+                if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) listening = !listening;
+            }
+            sy += 23;
+
+            for (Setting s : m.settings) {
+                if (s.isMode()) {
+                    if (sy + 20 > viewY && sy < viewY + viewH) {
+                        Draw.rr(g, rx, sy, rw, 20, 6, 0xFF181029);
+                        Draw.text(g, s.name, rx + 8, sy + 6, GREY);
+                        String mn = s.modeName();
+                        int bw = Draw.width(mn) + 12;
+                        Draw.rr(g, rx + rw - bw - 4, sy + 3, bw, 14, 6, 0xFF2B1B58);
+                        Draw.text(g, mn, rx + rw - bw + 2, sy + 6, WHITE);
+                        if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) {
+                            s.value = (s.i() + 1) % s.modes.length;
+                        }
+                    }
+                    sy += 23;
+                } else if (s.bool) {
+                    if (sy + 20 > viewY && sy < viewY + viewH) {
+                        Draw.rr(g, rx, sy, rw, 20, 6, 0xFF181029);
+                        Draw.text(g, s.name, rx + 8, sy + 6, GREY);
+                        pill(g, rx + rw - 32, sy + 4, s.on() ? 1f : 0f);
+                        if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) {
                             s.value = s.on() ? 0 : 1;
                         }
-                        y += sh + 2;
-                    } else {
-                        int sh = 28;
-                        Draw.rr(g, lx + 8, y, lw - 16, sh, 6, 0x22FFFFFF);
-                        Draw.text(g, s.name, lx + 16, y + 4, GREY);
+                    }
+                    sy += 23;
+                } else {
+                    if (sy + 28 > viewY && sy < viewY + viewH) {
+                        Draw.rr(g, rx, sy, rw, 28, 6, 0xFF181029);
+                        Draw.text(g, s.name, rx + 8, sy + 4, GREY);
                         double range = s.max - s.min;
                         String val = range >= 20 ? String.valueOf((int) Math.round(s.value))
                                 : String.format(Locale.ROOT, "%.2f", s.value);
-                        Draw.text(g, val, lx + lw - 16 - Draw.width(val) - 4, y + 4, WHITE);
-                        int bx = lx + 16;
-                        int bw = lw - 40;
-                        Draw.rr(g, bx, y + 18, bw, 4, 2, 0x44FFFFFF);
+                        Draw.text(g, val, rx + rw - 8 - Draw.width(val), sy + 4, WHITE);
+                        int bx = rx + 8;
+                        int bw = rw - 16;
+                        Draw.rr(g, bx, sy + 18, bw, 4, 2, 0x44FFFFFF);
                         int fw = (int) (bw * ((s.value - s.min) / range));
-                        Draw.rr(g, bx, y + 18, Math.max(2, fw), 4, 2, 0xFFB48CFF);
-                        Draw.rr(g, bx + fw - 3, y + 15, 7, 10, 3, WHITE);
-                        if (pressEdge && pressInList && hit(pressX, pressY, bx - 4, y + 10, bw + 8, 16)) {
+                        Draw.rr(g, bx, sy + 18, Math.max(2, fw), 4, 2, LILAC);
+                        Draw.rr(g, bx + fw - 3, sy + 15, 7, 10, 3, WHITE);
+                        if (pressEdge && pressInView && hit(pressX, pressY, bx - 4, sy + 10, bw + 8, 16)) {
                             drag = s;
                             dragX = bx;
                             dragW = bw;
                             moved = true;
                         }
-                        y += sh + 2;
                     }
+                    sy += 31;
                 }
-                y += 2;
             }
+            setContent = sy + (int) scrollSet - viewY;
+            g.disableScissor();
+        } else {
+            Draw.text(g, "Chon mot module", setX + 8, colY + 6, GREY);
         }
-        contentH = y + (int) scroll - ly;
-        g.disableScissor();
+
+        // ---------------- thanh trang thai
+        int on = 0;
+        for (Module m : PlusClient.modules.all) if (m.enabled) on++;
+        Draw.text(g, "Status: Ready  |  FPS: " + PlusClient.fps() + "  |  " + on + " dang bat  |  RShift: dong/mo",
+                bodyX, py + ph - 15, GREY);
+    }
+
+    private static int viewH(int h) {
+        return h;
     }
 }

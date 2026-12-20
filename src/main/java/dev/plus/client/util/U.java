@@ -8,7 +8,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -91,5 +95,43 @@ public final class U {
 
     public static boolean inReach(BlockPos p, double reach) {
         return mc.player.getEyePosition().distanceTo(Vec3.atCenterOf(p)) <= reach;
+    }
+
+    /** Dat 1 block tai pos bang vat pham dang cam, tu tim mat tua. */
+    public static boolean placeAt(BlockPos pos) {
+        if (!mc.level.getBlockState(pos).canBeReplaced()) return false;
+        Direction[] order = {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP};
+        for (Direction d : order) {
+            BlockPos n = pos.relative(d);
+            BlockState s = mc.level.getBlockState(n);
+            if (s.isAir() || s.canBeReplaced() || !s.getFluidState().isEmpty()) continue;
+            if (useOn(n, d.getOpposite(), InteractionHand.MAIN_HAND)) return true;
+        }
+        return false;
+    }
+
+    private static boolean usableBlock(ItemStack s) {
+        if (s.isEmpty() || !(s.getItem() instanceof BlockItem)) return false;
+        return !(s.is(Items.COBWEB) || s.is(Items.TNT) || s.is(Items.SAND) || s.is(Items.RED_SAND)
+                || s.is(Items.GRAVEL) || s.is(Items.ANVIL));
+    }
+
+    /** slot hotbar co block dung duoc (-1 neu khong co) */
+    public static int blockSlot() {
+        for (int i = 0; i < 9; i++) if (usableBlock(mc.player.getInventory().getItem(i))) return i;
+        return -1;
+    }
+
+    /** nhu blockSlot nhung neu hotbar het thi keo 1 loai block tu kho do vao o 9 */
+    public static int pullBlockSlot() {
+        int h = blockSlot();
+        if (h >= 0) return h;
+        for (int i = 9; i < 36; i++) {
+            if (usableBlock(mc.player.getInventory().getItem(i))) {
+                swapWith(menuSlot(i), 8);
+                return 8;
+            }
+        }
+        return -1;
     }
 }
