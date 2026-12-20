@@ -47,6 +47,10 @@ public abstract class Module {
         }
     }
 
+    protected void toast(String msg) {
+        dev.plus.client.PlusClient.toast(msg);
+    }
+
     public void onEnable() {}
 
     public void onDisable() {}

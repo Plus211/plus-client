@@ -35,4 +35,15 @@ public final class Draw {
     public static int width(String s) {
         return net.minecraft.client.Minecraft.getInstance().font.width(s);
     }
+
+    public static void line(GuiGraphics g, double x1, double y1, double x2, double y2, int color) {
+        double dx = x2 - x1, dy = y2 - y1;
+        int n = (int) Math.min(300, Math.max(Math.abs(dx), Math.abs(dy)));
+        if (n <= 0) return;
+        for (int i = 0; i <= n; i++) {
+            int x = (int) (x1 + dx * i / n);
+            int y = (int) (y1 + dy * i / n);
+            g.fill(x, y, x + 1, y + 1, color);
+        }
+    }
 }

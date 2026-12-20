@@ -41,6 +41,11 @@ public class ClickGui extends Screen {
     }
 
     @Override
+    public void removed() {
+        dev.plus.client.core.Config.save(PlusClient.modules);
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }

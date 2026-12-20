@@ -55,4 +55,11 @@ public final class Proj {
         int x = (int) s[0], y = (int) s[1];
         g.fill(x - size / 2, y - size / 2, x + (size + 1) / 2, y + (size + 1) / 2, color);
     }
+
+    public static void line3D(GuiGraphics g, Vec3 a, Vec3 b, float pt, int color) {
+        double[] s1 = to(a, pt);
+        double[] s2 = to(b, pt);
+        if (s1 == null || s2 == null) return;
+        Draw.line(g, s1[0], s1[1], s2[0], s2[1], color);
+    }
 }

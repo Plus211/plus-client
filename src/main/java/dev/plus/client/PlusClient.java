@@ -1,10 +1,12 @@
 package dev.plus.client;
 
+import dev.plus.client.core.Config;
 import dev.plus.client.core.Module;
 import dev.plus.client.core.ModuleManager;
 import dev.plus.client.gui.ClickGui;
 import dev.plus.client.util.Draw;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -22,13 +24,23 @@ import java.util.List;
 public class PlusClient implements ClientModInitializer {
     public static ModuleManager modules;
     private static boolean prevKey;
+    private static final List<Object[]> toasts = new ArrayList<>();
+
+    public static void toast(String msg) {
+        synchronized (toasts) {
+            toasts.add(new Object[]{msg, System.currentTimeMillis() + 3500L});
+            if (toasts.size() > 4) toasts.remove(0);
+        }
+    }
 
     @Override
     public void onInitializeClient() {
         modules = new ModuleManager();
+        Config.load(modules);
 
         ClientTickEvents.END_CLIENT_TICK.register(PlusClient::tick);
         HudRenderCallback.EVENT.register((g, delta) -> hud(g, delta.getGameTimeDeltaPartialTick(true)));
+        ClientLifecycleEvents.CLIENT_STOPPING.register(c -> Config.save(modules));
 
         // Nut "Plus Client" trong menu tam dung (de mo GUI tren dien thoai khong co ban phim)
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
@@ -57,6 +69,7 @@ public class PlusClient implements ClientModInitializer {
             } catch (Throwable t) {
                 t.printStackTrace();
                 m.enabled = false;
+                toast(m.name + " loi: " + t.getClass().getSimpleName() + " (xem latest.log)");
             }
         }
     }
@@ -73,10 +86,16 @@ public class PlusClient implements ClientModInitializer {
             } catch (Throwable t) {
                 t.printStackTrace();
                 m.enabled = false;
+                toast(m.name + " loi: " + t.getClass().getSimpleName() + " (xem latest.log)");
             }
         }
         on.sort((a, b) -> Draw.width(b.name) - Draw.width(a.name));
         int sw = mc.getWindow().getGuiScaledWidth();
+
+        // watermark
+        Draw.rr(g, 4, 4, Draw.width("Plus Client") + 10, 14, 5, 0x88221844);
+        Draw.text(g, "Plus Client", 9, 7, 0xFFFFFFFF);
+
         int y = 4;
         for (Module m : on) {
             int w = Draw.width(m.name) + 10;
@@ -84,6 +103,21 @@ public class PlusClient implements ClientModInitializer {
             g.fill(sw - 6, y + 2, sw - 4, y + 11, 0xFFB48CFF);
             Draw.text(g, m.name, sw - w - 4 + 5, y + 3, 0xFFFFFFFF);
             y += 15;
+        }
+
+        // thong bao
+        long now = System.currentTimeMillis();
+        synchronized (toasts) {
+            toasts.removeIf(o -> (long) o[1] < now);
+            int ty = 24;
+            for (Object[] o : toasts) {
+                String s = (String) o[0];
+                int w = Draw.width(s) + 12;
+                int x = (sw - w) / 2;
+                Draw.rr(g, x, ty, w, 14, 6, 0xAA221844);
+                Draw.text(g, s, x + 6, ty + 3, 0xFFFFFFFF);
+                ty += 17;
+            }
         }
     }
 }

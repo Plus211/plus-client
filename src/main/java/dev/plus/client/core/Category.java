@@ -2,8 +2,10 @@ package dev.plus.client.core;
 
 public enum Category {
     COMBAT("Combat"),
-    DONUT("Donut"),
-    VISUAL("Visual");
+    UTILITY("Utility"),
+    ESP("ESP"),
+    VISUAL("Visual"),
+    DONUT("Donut");
 
     public final String label;
 
