@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "plusclient",
+  "version": "${version}",
+  "name": "Plus Client",
+  "description": "Plus Client - glass style ClickGUI for Fabric 1.21.11",
+  "authors": ["PLUS TEAM"],
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.plus.client.PlusClient"]
+  },
+  "mixins": ["plusclient.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
