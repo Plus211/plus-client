@@ -19,7 +19,7 @@ import java.util.Locale;
 /**
  * ClickGUI neon tim: sidebar danh muc, o tim kiem, danh sach module (co mo ta + nut bat/tat),
  * bang cai dat ben phai (phim tat, slider, mode, toggle).
- * Su dung su kien input cua Screen cho ban phim; chuot van duoc xu ly trong render.
+ * Doc chuot/phim bang GLFW nen khong phu thuoc chu ky ham input cua tung ban Minecraft.
  */
 public class ClickGui extends Screen {
     private static final int PURPLE = 0xFF7C4DFF;
@@ -52,6 +52,8 @@ public class ClickGui extends Screen {
     private int lastY;
     private int scrollTarget;
 
+    private final boolean[] prevKeys = new boolean[GLFW.GLFW_KEY_LAST + 1];
+    private boolean keysInit;
 
     public ClickGui() {
         super(Component.literal("Plus Client"));
@@ -107,6 +109,16 @@ public class ClickGui extends Screen {
         Draw.rr(g, kx, y + 2, 8, 8, 4, lerpColor(WHITE, PURPLE, t));
     }
 
+    private void pollKeys(long win) {
+        boolean first = !keysInit;
+        for (int k = GLFW.GLFW_KEY_SPACE; k <= GLFW.GLFW_KEY_LAST; k++) {
+            boolean d = GLFW.glfwGetKey(win, k) == GLFW.GLFW_PRESS;
+            if (d && !prevKeys[k] && !first) onKey(k);
+            prevKeys[k] = d;
+        }
+        keysInit = true;
+    }
+
     private void onKey(int k) {
         if (listening && selected != null) {
             if (k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_BACKSPACE) selected.bind = 0;
@@ -127,23 +139,6 @@ public class ClickGui extends Screen {
             selected = null;
             scrollList = 0;
         }
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        onKey(keyCode);
-        return true;
-    }
-
-    @Override
-    public boolean charTyped(char chr, int modifiers) {
-        if (searchFocus && !listening && !Character.isISOControl(chr)) {
-            query += chr;
-            selected = null;
-            scrollList = 0;
-            return true;
-        }
-        return super.charTyped(chr, modifiers);
     }
 
     @Override
@@ -200,6 +195,8 @@ public class ClickGui extends Screen {
             double step = range >= 20 ? 1 : (range >= 5 ? 0.1 : 0.01);
             drag.value = Math.max(drag.min, Math.min(drag.max, Math.round(v / step) * step));
         }
+        pollKeys(win);
+
         // ---------------- nen + khung
         g.fill(0, 0, w, h, 0xAA06030F);
         for (int i = 4; i >= 1; i--) {
