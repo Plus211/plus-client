@@ -18,17 +18,12 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class PlusClient implements ClientModInitializer {
     public static ModuleManager modules;
-    private static boolean prevKey;
-    private static final boolean[] prevBind = new boolean[GLFW.GLFW_KEY_LAST + 1];
-    private static final boolean[] curBind = new boolean[GLFW.GLFW_KEY_LAST + 1];
     private static int frames;
     private static int fpsValue;
     private static long fpsStart = System.currentTimeMillis();
@@ -83,31 +78,6 @@ public class PlusClient implements ClientModInitializer {
     }
 
     private static void tick(Minecraft mc) {
-        long win = GLFW.glfwGetCurrentContext();
-        boolean key = win != 0 && GLFW.glfwGetKey(win, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
-        if (key && !prevKey) {
-            if (mc.screen instanceof ClickGui) mc.setScreen(null);
-            else if (mc.screen == null && mc.player != null) mc.setScreen(new ClickGui());
-        }
-        prevKey = key;
-
-        // Phim tat cho tung module (bam 1 lan = bat/tat)
-        Arrays.fill(curBind, false);
-        for (Module m : modules.all) {
-            if (m.bind > 0 && m.bind <= GLFW.GLFW_KEY_LAST && win != 0) {
-                curBind[m.bind] = GLFW.glfwGetKey(win, m.bind) == GLFW.GLFW_PRESS;
-            }
-        }
-        if (mc.screen == null && mc.player != null) {
-            for (Module m : modules.all) {
-                if (m.bind > 0 && m.bind <= GLFW.GLFW_KEY_LAST && curBind[m.bind] && !prevBind[m.bind]) {
-                    m.toggle();
-                    toast(m.name + (m.enabled ? " ON" : " OFF"));
-                }
-            }
-        }
-        System.arraycopy(curBind, 0, prevBind, 0, curBind.length);
-
         if (mc.player == null || mc.level == null) return;
         for (Module m : modules.all) {
             if (!m.enabled) continue;

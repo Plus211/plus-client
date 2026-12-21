@@ -13,8 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -25,17 +23,34 @@ jobs:
         with:
           gradle-version: 9.2.0
 
-      - name: Auto version
+      - name: Guard - khong duoc doc phim/chuot truc tiep bang GLFW
+        run: |
+          if grep -rnE "glfwGetKey|glfwGetMouseButton|glfwGetCurrentContext" src/main/java; then
+            echo "::error::Phat hien GLFW polling (gay crash tren Zalith/Android). Hay dung su kien Minecraft."
+            exit 1
+          fi
+
+      - name: Compute version
         id: version
         run: |
-          CURRENT=$(grep '^mod_version=' gradle.properties | cut -d= -f2)
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
-          VERSION="$MAJOR.$MINOR.$((PATCH+1))"
-          sed -i "s/^mod_version=.*/mod_version=$VERSION/" gradle.properties
+          BASE=$(grep '^mod_version=' gradle.properties | cut -d= -f2)
+          MAJOR=${BASE%%.*}
+          REST=${BASE#*.}
+          MINOR=${REST%%.*}
+          VERSION="$MAJOR.$MINOR.${{ github.run_number }}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
 
       - name: Build
-        run: gradle build --no-daemon
+        run: gradle clean build --no-daemon -Pmod_version=${{ steps.version.outputs.version }}
+
+      - name: Verify jar
+        run: |
+          ls -la build/libs
+          JAR="build/libs/plus-client-${{ steps.version.outputs.version }}.jar"
+          test -f "$JAR"
+          unzip -p "$JAR" fabric.mod.json | grep '"version"'
+          unzip -l "$JAR" | grep -E "plusclient.mixins.json|KeyboardHandlerMixin|ClickGui"
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -43,6 +58,6 @@ jobs:
           tag_name: v${{ steps.version.outputs.version }}
           name: Plus Client v${{ steps.version.outputs.version }}
           target_commitish: ${{ github.sha }}
-          files: build/libs/*.jar
+          files: build/libs/plus-client-${{ steps.version.outputs.version }}.jar
           generate_release_notes: true
           make_latest: true

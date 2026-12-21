@@ -9,6 +9,9 @@ import dev.plus.client.util.Draw;
 import dev.plus.client.util.Keys;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -17,9 +20,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * ClickGUI neon tim: sidebar danh muc, o tim kiem, danh sach module (co mo ta + nut bat/tat),
- * bang cai dat ben phai (phim tat, slider, mode, toggle).
- * Doc chuot/phim bang GLFW nen khong phu thuoc chu ky ham input cua tung ban Minecraft.
+ * ClickGUI neon tim. Toan bo input dung su kien cua Minecraft 1.21.11
+ * (mouseClicked/mouseReleased/mouseDragged/mouseScrolled/keyPressed/charTyped),
+ * khong doc trang thai chuot/phim truc tiep tu GLFW.
+ *
+ * Moi khung hinh, render() ve giao dien va ghi lai cac "vung bam" (Region) cua khung do;
+ * cac su kien chuot dung lai danh sach vung nay de biet nguoi dung bam vao dau.
  */
 public class ClickGui extends Screen {
     private static final int PURPLE = 0xFF7C4DFF;
@@ -28,40 +34,84 @@ public class ClickGui extends Screen {
     private static final int WHITE = 0xFFFFFFFF;
     private static final int GREY = 0xFFB8A9E8;
 
+    private static final int TAG_NONE = 0;
+    private static final int TAG_SEARCH = 1;
+    private static final int TAG_BIND = 2;
+
+    /** Vung bam duoc ghi lai trong render(). */
+    private static final class Region {
+        final int x, y, w, h, clipTop, clipBottom, tag;
+        final Runnable action;
+        final Setting slider;
+        final int barX, barW;
+
+        Region(int x, int y, int w, int h, int clipTop, int clipBottom, int tag, Runnable action,
+               Setting slider, int barX, int barW) {
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.clipTop = clipTop;
+            this.clipBottom = clipBottom;
+            this.tag = tag;
+            this.action = action;
+            this.slider = slider;
+            this.barX = barX;
+            this.barW = barW;
+        }
+
+        boolean contains(int px, int py) {
+            return px >= x && px < x + w && py >= Math.max(y, clipTop) && py < Math.min(y + h, clipBottom);
+        }
+    }
+
+    private final List<Region> regions = new ArrayList<>();
+    private int clipTop;
+    private int clipBottom;
+
     private int catIndex = Config.guiCat;
     private Module selected;
     private String query = "";
     private boolean searchFocus;
     private boolean listening;
+    private final long openedAt = System.currentTimeMillis();
 
     private double scrollList;
     private double scrollSet;
     private int listContent;
     private int setContent;
-    private int lastSetX = Integer.MAX_VALUE;
 
-    private Setting drag;
-    private int dragX;
-    private int dragW;
-    private boolean prevDown;
+    // viewport (cap nhat moi khung hinh)
+    private int listVX, listVW, setVX, setVW, viewTop, viewBottom;
+
+    // trang thai chuot
+    private boolean down;
     private boolean moved;
-    private boolean pressEdge;
-    private boolean clickPending;
+    private Region dragRegion;
     private int pressX;
     private int pressY;
     private int lastY;
-    private int scrollTarget;
-
-    private final boolean[] prevKeys = new boolean[GLFW.GLFW_KEY_LAST + 1];
-    private boolean keysInit;
+    private int scrollTarget; // 0 = khong cuon, 1 = danh sach, 2 = bang cai dat
 
     public ClickGui() {
         super(Component.literal("Plus Client"));
+        Module last = lookup(Config.guiModule);
+        if (last != null) {
+            selected = last;
+            catIndex = last.category.ordinal();
+        }
+    }
+
+    private static Module lookup(String name) {
+        if (name == null || name.isEmpty() || PlusClient.modules == null) return null;
+        for (Module m : PlusClient.modules.all) if (m.name.equals(name)) return m;
+        return null;
     }
 
     @Override
     public void removed() {
         Config.guiCat = catIndex;
+        Config.guiModule = selected == null ? "" : selected.name;
         Config.save(PlusClient.modules);
     }
 
@@ -70,16 +120,153 @@ public class ClickGui extends Screen {
         return false;
     }
 
+    // =====================================================================
+    //  INPUT (su kien Minecraft 1.21.11)
+    // =====================================================================
+
+    private Region regionAt(int px, int py) {
+        for (int i = regions.size() - 1; i >= 0; i--) {
+            Region r = regions.get(i);
+            if (r.contains(px, py)) return r;
+        }
+        return null;
+    }
+
+    private boolean inList(int px, int py) {
+        return px >= listVX && px < listVX + listVW && py >= viewTop && py < viewBottom;
+    }
+
+    private boolean inSet(int px, int py) {
+        return px >= setVX && px < setVX + setVW && py >= viewTop && py < viewBottom;
+    }
+
+    private void applySlider(Region r, double mouseX) {
+        Setting s = r.slider;
+        double range = s.max - s.min;
+        if (range <= 0 || r.barW <= 0) return;
+        double f = Math.max(0, Math.min(1, (mouseX - r.barX) / (double) r.barW));
+        double v = s.min + f * range;
+        double step = range >= 20 ? 1 : (range >= 5 ? 0.1 : 0.01);
+        s.value = Math.max(s.min, Math.min(s.max, Math.round(v / step) * step));
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() != 0) return super.mouseClicked(event, doubleClick);
+        int mx = (int) event.x();
+        int my = (int) event.y();
+        down = true;
+        moved = false;
+        pressX = mx;
+        pressY = my;
+        lastY = my;
+        dragRegion = null;
+        scrollTarget = inList(mx, my) ? 1 : (inSet(mx, my) ? 2 : 0);
+        Region r = regionAt(mx, my);
+        if (r != null && r.slider != null) {
+            // bam vao slider: bat dau keo slider, khong cuon danh sach
+            dragRegion = r;
+            moved = true;
+            scrollTarget = 0;
+            applySlider(r, event.x());
+        }
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (event.button() != 0 || !down) return super.mouseDragged(event, dragX, dragY);
+        if (dragRegion != null) {
+            applySlider(dragRegion, event.x());
+            return true;
+        }
+        int my = (int) event.y();
+        if (!moved && Math.abs(my - pressY) > 5) moved = true;
+        if (moved) {
+            if (scrollTarget == 1) scrollList -= (my - lastY);
+            else if (scrollTarget == 2) scrollSet -= (my - lastY);
+        }
+        lastY = my;
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() != 0) return super.mouseReleased(event);
+        boolean click = down && !moved && dragRegion == null;
+        down = false;
+        dragRegion = null;
+        if (click) onClick(pressX, pressY);
+        return true;
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (mouseX >= lastSetX) scrollSet -= scrollY * 16;
+        if (inSet((int) mouseX, (int) mouseY)) scrollSet -= scrollY * 16;
         else scrollList -= scrollY * 16;
         return true;
     }
 
-    private static boolean hit(int px, int py, int x, int y, int w, int h) {
-        return px >= x && px < x + w && py >= y && py < y + h;
+    private void onClick(int mx, int my) {
+        Region r = regionAt(mx, my);
+        if (r == null || r.tag != TAG_SEARCH) searchFocus = false;
+        if (r == null || r.tag != TAG_BIND) listening = false;
+        if (r != null && r.action != null) r.action.run();
     }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        int k = event.key();
+        if (listening && selected != null) {
+            if (k == GLFW.GLFW_KEY_ESCAPE) {
+                listening = false;
+            } else if (k == GLFW.GLFW_KEY_RIGHT_SHIFT) {
+                PlusClient.toast("RShift dung de mo/dong GUI, hay chon phim khac");
+            } else {
+                selected.bind = (k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_BACKSPACE) ? 0 : k;
+                listening = false;
+            }
+            return true;
+        }
+        if (k == GLFW.GLFW_KEY_RIGHT_SHIFT) {
+            // bo qua lan bam RShift vua dung de mo GUI
+            if (System.currentTimeMillis() - openedAt > 250) this.onClose();
+            return true;
+        }
+        if (searchFocus) {
+            if (k == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!query.isEmpty()) {
+                    query = query.substring(0, query.length() - 1);
+                    selected = null;
+                    scrollList = 0;
+                }
+                return true;
+            }
+            if (k == GLFW.GLFW_KEY_ESCAPE || k == GLFW.GLFW_KEY_ENTER || k == GLFW.GLFW_KEY_KP_ENTER) {
+                searchFocus = false;
+                return true;
+            }
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (searchFocus && !listening) {
+            int cp = event.codepoint();
+            if (cp >= 32 && cp != 127 && query.length() < 24) {
+                query += new String(Character.toChars(cp));
+                selected = null;
+                scrollList = 0;
+            }
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
+    // =====================================================================
+    //  VE GIAO DIEN
+    // =====================================================================
 
     private static int lerpColor(int a, int b, float t) {
         int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, aa = (a >>> 24) & 255;
@@ -93,6 +280,10 @@ public class ClickGui extends Screen {
         if (Draw.width(s) <= maxW) return s;
         while (s.length() > 1 && Draw.width(s + "..") > maxW) s = s.substring(0, s.length() - 1);
         return s + "..";
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Math.max(lo, Math.min(hi, v));
     }
 
     private void crown(GuiGraphics g, int x, int y) {
@@ -109,41 +300,16 @@ public class ClickGui extends Screen {
         Draw.rr(g, kx, y + 2, 8, 8, 4, lerpColor(WHITE, PURPLE, t));
     }
 
-    private void pollKeys(long win) {
-        boolean first = !keysInit;
-        for (int k = GLFW.GLFW_KEY_SPACE; k <= GLFW.GLFW_KEY_LAST; k++) {
-            boolean d = GLFW.glfwGetKey(win, k) == GLFW.GLFW_PRESS;
-            if (d && !prevKeys[k] && !first) onKey(k);
-            prevKeys[k] = d;
-        }
-        keysInit = true;
+    private void add(int x, int y, int w, int h, int tag, Runnable action) {
+        regions.add(new Region(x, y, w, h, clipTop, clipBottom, tag, action, null, 0, 0));
     }
 
-    private void onKey(int k) {
-        if (listening && selected != null) {
-            if (k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_BACKSPACE) selected.bind = 0;
-            else if (k != GLFW.GLFW_KEY_ESCAPE && k != GLFW.GLFW_KEY_RIGHT_SHIFT) selected.bind = k;
-            listening = false;
-            return;
-        }
-        if (searchFocus) {
-            if (k == GLFW.GLFW_KEY_BACKSPACE) {
-                if (!query.isEmpty()) query = query.substring(0, query.length() - 1);
-            } else if (k == GLFW.GLFW_KEY_SPACE) {
-                query += " ";
-            } else if (k >= GLFW.GLFW_KEY_A && k <= GLFW.GLFW_KEY_Z) {
-                query += (char) ('a' + (k - GLFW.GLFW_KEY_A));
-            } else if (k >= GLFW.GLFW_KEY_0 && k <= GLFW.GLFW_KEY_9) {
-                query += (char) ('0' + (k - GLFW.GLFW_KEY_0));
-            }
-            selected = null;
-            scrollList = 0;
-        }
+    private void addSlider(int x, int y, int w, int h, Setting s, int barX, int barW) {
+        regions.add(new Region(x, y, w, h, clipTop, clipBottom, TAG_NONE, null, s, barX, barW));
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
-        long win = GLFW.glfwGetCurrentContext();
         int w = this.width;
         int h = this.height;
         int pw = Math.min(w - 8, 480);
@@ -161,41 +327,20 @@ public class ClickGui extends Screen {
         int colH = ph - 32 - 22;
         int viewY = colY + 20;
         int viewH = colH - 22;
-        lastSetX = setX;
 
-        // ---------------- input chuot
-        boolean down = GLFW.glfwGetMouseButton(win, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-        pressEdge = false;
-        clickPending = false;
-        if (down && !prevDown) {
-            pressEdge = true;
-            pressX = mx;
-            pressY = my;
-            lastY = my;
-            moved = false;
-            scrollTarget = mx >= setX ? 1 : (mx >= bodyX ? 0 : 2);
-        } else if (down) {
-            if (drag == null) {
-                if (Math.abs(my - pressY) > 5) moved = true;
-                if (moved) {
-                    if (scrollTarget == 1) scrollSet -= (my - lastY);
-                    else if (scrollTarget == 0) scrollList -= (my - lastY);
-                }
-                lastY = my;
-            }
-        } else if (prevDown) {
-            if (!moved && drag == null) clickPending = true;
-            drag = null;
-        }
-        prevDown = down;
-        if (drag != null && down) {
-            double f = Math.max(0, Math.min(1, (mx - dragX) / (double) dragW));
-            double v = drag.min + f * (drag.max - drag.min);
-            double range = drag.max - drag.min;
-            double step = range >= 20 ? 1 : (range >= 5 ? 0.1 : 0.01);
-            drag.value = Math.max(drag.min, Math.min(drag.max, Math.round(v / step) * step));
-        }
-        pollKeys(win);
+        listVX = bodyX;
+        listVW = listW;
+        setVX = setX;
+        setVW = setW;
+        viewTop = viewY;
+        viewBottom = viewY + viewH;
+
+        regions.clear();
+        clipTop = 0;
+        clipBottom = h;
+
+        scrollList = clamp(scrollList, 0, Math.max(0, listContent - viewH));
+        scrollSet = clamp(scrollSet, 0, Math.max(0, setContent - viewH));
 
         // ---------------- nen + khung
         g.fill(0, 0, w, h, 0xAA06030F);
@@ -206,40 +351,34 @@ public class ClickGui extends Screen {
         Draw.glass(g, px, py, pw, ph, 12, PANEL, PURPLE);
         Draw.rr(g, px + 4, py + 4, sbW, ph - 8, 10, 0x55000000);
 
-        // logo
         crown(g, px + 10, py + 12);
         Draw.text(g, "PLUS", px + 34, py + 9, LILAC);
         Draw.text(g, "CLIENT", px + 34, py + 20, WHITE);
 
-        // danh muc
+        // ---------------- danh muc
         Category[] cats = Category.values();
         catIndex = Math.max(0, Math.min(cats.length - 1, catIndex));
+        String q = query.toLowerCase(Locale.ROOT).trim();
         for (int i = 0; i < cats.length; i++) {
+            final int idx = i;
             int y = py + 46 + i * 22;
-            boolean sel = i == catIndex && query.isEmpty();
+            boolean sel = i == catIndex && q.isEmpty();
             if (sel) Draw.rr(g, px + 8, y, sbW - 8, 19, 8, PURPLE);
             Draw.text(g, cats[i].label, px + 16, y + 6, sel ? WHITE : GREY);
             String cnt = String.valueOf(PlusClient.modules.of(cats[i]).size());
             Draw.text(g, cnt, px + sbW - 8 - Draw.width(cnt), y + 6, sel ? WHITE : 0xFF7F72A8);
-            if (clickPending && hit(pressX, pressY, px + 8, y, sbW - 8, 19)) {
-                catIndex = i;
+            add(px + 8, y, sbW - 8, 19, TAG_NONE, () -> {
+                catIndex = idx;
                 query = "";
                 selected = null;
                 scrollList = 0;
                 scrollSet = 0;
-                searchFocus = false;
-                listening = false;
-            }
+            });
         }
 
-        // o tim kiem
+        // ---------------- o tim kiem
         int sx = bodyX;
         int sw = bodyW - 50;
-        if (clickPending) {
-            boolean inSearch = hit(pressX, pressY, sx, topY, sw, 18);
-            if (inSearch != searchFocus) listening = false;
-            searchFocus = inSearch;
-        }
         Draw.rr(g, sx, topY, sw, 18, 8, searchFocus ? LILAC : 0xFF4A3590);
         Draw.rr(g, sx + 1, topY + 1, sw - 2, 16, 7, 0xFF0E0719);
         String shown;
@@ -253,35 +392,37 @@ public class ClickGui extends Screen {
             shownColor = WHITE;
         }
         Draw.text(g, fit(shown, sw - 12), sx + 7, topY + 5, shownColor);
+        add(sx, topY, sw, 18, TAG_SEARCH, () -> {
+            searchFocus = true;
+            listening = false;
+        });
 
-        // nut dong
+        // ---------------- nut dong
         int cx = px + pw - 30;
         Draw.rr(g, cx, topY, 22, 18, 7, 0xFF2A1A55);
         Draw.text(g, "x", cx + 8, topY + 5, WHITE);
-        if (clickPending && hit(pressX, pressY, cx, topY, 22, 18)) {
-            this.onClose();
-            return;
-        }
+        add(cx, topY, 22, 18, TAG_NONE, this::onClose);
 
         // ---------------- danh sach module
-        List<Module> mods = new ArrayList<>();
-        if (query.isEmpty()) {
+        List<Module> mods;
+        if (q.isEmpty()) {
             mods = PlusClient.modules.of(cats[catIndex]);
         } else {
+            mods = new ArrayList<>();
             for (Module m : PlusClient.modules.all) {
-                if (m.name.toLowerCase(Locale.ROOT).contains(query)) mods.add(m);
+                if (m.name.toLowerCase(Locale.ROOT).contains(q)) mods.add(m);
             }
         }
-        if (selected == null && !mods.isEmpty()) selected = mods.get(0);
+        if (selected == null || !mods.contains(selected)) selected = mods.isEmpty() ? null : mods.get(0);
 
         Draw.rr(g, bodyX, colY, listW, colH, 8, 0x44000000);
-        Draw.text(g, query.isEmpty() ? cats[catIndex].label : "Ket qua", bodyX + 8, colY + 6, WHITE);
+        Draw.text(g, q.isEmpty() ? cats[catIndex].label : "Ket qua", bodyX + 8, colY + 6, WHITE);
         String cntTxt = mods.size() + " modules";
         Draw.text(g, cntTxt, bodyX + listW - 8 - Draw.width(cntTxt), colY + 6, GREY);
 
-        scrollList = Math.max(0, Math.min(Math.max(0, listContent - viewH(viewH)), scrollList));
-        boolean pressInView = pressY >= viewY && pressY < viewY + viewH;
         g.enableScissor(bodyX, viewY, bodyX + listW, viewY + viewH);
+        clipTop = viewY;
+        clipBottom = viewY + viewH;
         int y = viewY - (int) scrollList;
         int rowH = 28;
         for (Module m : mods) {
@@ -293,18 +434,17 @@ public class ClickGui extends Screen {
                 Draw.text(g, fit(m.name, listW - 62), bodyX + 12, y + 4, WHITE);
                 Draw.text(g, fit(m.desc, listW - 62), bodyX + 12, y + 16, GREY);
                 pill(g, bodyX + listW - 38, y + 8, m.anim);
-                if (clickPending && pressInView && hit(pressX, pressY, bodyX + 4, y, listW - 8, rowH)) {
-                    if (pressX >= bodyX + listW - 46) m.toggle();
-                    else {
-                        selected = m;
-                        scrollSet = 0;
-                        listening = false;
-                    }
-                }
+                add(bodyX + 4, y, listW - 8, rowH, TAG_NONE, () -> {
+                    selected = m;
+                    scrollSet = 0;
+                });
+                add(bodyX + listW - 46, y, 42, rowH, TAG_NONE, m::toggle);
             }
             y += rowH + 3;
         }
         listContent = y + (int) scrollList - viewY;
+        clipTop = 0;
+        clipBottom = h;
         g.disableScissor();
 
         // ---------------- bang cai dat
@@ -312,8 +452,9 @@ public class ClickGui extends Screen {
         if (selected != null) {
             Module m = selected;
             Draw.text(g, fit(m.name + " Settings", setW - 16), setX + 8, colY + 6, WHITE);
-            scrollSet = Math.max(0, Math.min(Math.max(0, setContent - viewH(viewH)), scrollSet));
             g.enableScissor(setX, viewY, setX + setW, viewY + viewH);
+            clipTop = viewY;
+            clipBottom = viewY + viewH;
             int sy = viewY - (int) scrollSet;
             int rx = setX + 4;
             int rw = setW - 8;
@@ -326,7 +467,7 @@ public class ClickGui extends Screen {
                 int bw = Draw.width(bn) + 12;
                 Draw.rr(g, rx + rw - bw - 4, sy + 3, bw, 14, 6, listening ? PURPLE : 0xFF2B1B58);
                 Draw.text(g, bn, rx + rw - bw + 2, sy + 6, WHITE);
-                if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) listening = !listening;
+                add(rx, sy, rw, 20, TAG_BIND, () -> listening = !listening);
             }
             sy += 23;
 
@@ -339,9 +480,7 @@ public class ClickGui extends Screen {
                         int bw = Draw.width(mn) + 12;
                         Draw.rr(g, rx + rw - bw - 4, sy + 3, bw, 14, 6, 0xFF2B1B58);
                         Draw.text(g, mn, rx + rw - bw + 2, sy + 6, WHITE);
-                        if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) {
-                            s.value = (s.i() + 1) % s.modes.length;
-                        }
+                        add(rx, sy, rw, 20, TAG_NONE, () -> s.value = (s.i() + 1) % s.modes.length);
                     }
                     sy += 23;
                 } else if (s.bool) {
@@ -349,36 +488,31 @@ public class ClickGui extends Screen {
                         Draw.rr(g, rx, sy, rw, 20, 6, 0xFF181029);
                         Draw.text(g, s.name, rx + 8, sy + 6, GREY);
                         pill(g, rx + rw - 32, sy + 4, s.on() ? 1f : 0f);
-                        if (clickPending && pressInView && hit(pressX, pressY, rx, sy, rw, 20)) {
-                            s.value = s.on() ? 0 : 1;
-                        }
+                        add(rx, sy, rw, 20, TAG_NONE, () -> s.value = s.on() ? 0 : 1);
                     }
                     sy += 23;
                 } else {
                     if (sy + 28 > viewY && sy < viewY + viewH) {
                         Draw.rr(g, rx, sy, rw, 28, 6, 0xFF181029);
                         Draw.text(g, s.name, rx + 8, sy + 4, GREY);
-                        double range = s.max - s.min;
+                        double range = Math.max(1e-9, s.max - s.min);
                         String val = range >= 20 ? String.valueOf((int) Math.round(s.value))
                                 : String.format(Locale.ROOT, "%.2f", s.value);
                         Draw.text(g, val, rx + rw - 8 - Draw.width(val), sy + 4, WHITE);
                         int bx = rx + 8;
                         int bw = rw - 16;
                         Draw.rr(g, bx, sy + 18, bw, 4, 2, 0x44FFFFFF);
-                        int fw = (int) (bw * ((s.value - s.min) / range));
+                        int fw = (int) (bw * clamp((s.value - s.min) / range, 0, 1));
                         Draw.rr(g, bx, sy + 18, Math.max(2, fw), 4, 2, LILAC);
                         Draw.rr(g, bx + fw - 3, sy + 15, 7, 10, 3, WHITE);
-                        if (pressEdge && pressInView && hit(pressX, pressY, bx - 4, sy + 10, bw + 8, 16)) {
-                            drag = s;
-                            dragX = bx;
-                            dragW = bw;
-                            moved = true;
-                        }
+                        addSlider(bx - 4, sy + 10, bw + 8, 16, s, bx, bw);
                     }
                     sy += 31;
                 }
             }
             setContent = sy + (int) scrollSet - viewY;
+            clipTop = 0;
+            clipBottom = h;
             g.disableScissor();
         } else {
             Draw.text(g, "Chon mot module", setX + 8, colY + 6, GREY);
@@ -389,9 +523,5 @@ public class ClickGui extends Screen {
         for (Module m : PlusClient.modules.all) if (m.enabled) on++;
         Draw.text(g, "Status: Ready  |  FPS: " + PlusClient.fps() + "  |  " + on + " dang bat  |  RShift: dong/mo",
                 bodyX, py + ph - 15, GREY);
-    }
-
-    private static int viewH(int h) {
-        return h;
     }
 }

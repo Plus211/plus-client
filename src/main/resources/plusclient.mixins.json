@@ -5,6 +5,7 @@
   "client": [
     "EntityMixin",
     "LivingEntityMixin",
+    "KeyboardHandlerMixin",
     "AbstractContainerScreenAccessor",
     "GameRendererAccessor",
     "ItemInHandRendererAccessor",

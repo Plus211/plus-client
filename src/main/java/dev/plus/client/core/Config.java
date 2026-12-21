@@ -13,6 +13,7 @@ public final class Config {
     private Config() {}
 
     public static int guiCat = 0;
+    public static String guiModule = "";
 
     private static Path file() {
         return FabricLoader.getInstance().getConfigDir().resolve("plusclient.properties");
@@ -51,6 +52,8 @@ public final class Config {
                     }
                 }
             }
+            String gm = p.getProperty("gui.module");
+            if (gm != null) guiModule = gm;
             String c = p.getProperty("gui.cat");
             if (c != null) {
                 try {
@@ -71,6 +74,7 @@ public final class Config {
                 p.setProperty(bindKey(m), String.valueOf(m.bind));
             }
             p.setProperty("gui.cat", String.valueOf(guiCat));
+            p.setProperty("gui.module", guiModule == null ? "" : guiModule);
             try (OutputStream out = Files.newOutputStream(file())) {
                 p.store(out, "Plus Client settings");
             }
