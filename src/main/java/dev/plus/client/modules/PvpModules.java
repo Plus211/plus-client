@@ -3,6 +3,7 @@ package dev.plus.client.modules;
 import dev.plus.client.core.Category;
 import dev.plus.client.core.Module;
 import dev.plus.client.core.Setting;
+import dev.plus.client.core.Slots;
 import dev.plus.client.util.U;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -13,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +49,12 @@ public final class PvpModules {
         }
 
         @Override
+        public void onWorldChange() {
+            prev = -1;
+            t = 0;
+        }
+
+        @Override
         public void onTick() {
             if (!U.ready() || mc.screen != null) return;
             if (mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) {
@@ -54,6 +62,7 @@ public final class PvpModules {
                 if (prev >= 0) {
                     U.select(prev);
                     prev = -1;
+                    Slots.unlock(name);
                 }
                 return;
             }
@@ -66,7 +75,10 @@ public final class PvpModules {
             }
             int slot = U.hotbar(Items.TOTEM_OF_UNDYING);
             if (slot >= 0) {
-                if (prev < 0) prev = U.selected();
+                if (prev < 0) {
+                    if (!Slots.lock(name)) return;
+                    prev = U.selected();
+                }
                 U.select(slot);
             }
         }
@@ -127,6 +139,7 @@ public final class PvpModules {
     }
 
     // ------------------------------------------------------------------ Anti Trap
+    /** Chi hoat dong khi ban dang tong vao vat can (horizontalCollision) va khong ngoi tren xe/thu cuoi. */
     public static final class AntiTrap extends Module {
         private int t;
 
@@ -136,12 +149,13 @@ public final class PvpModules {
 
         @Override
         public void onTick() {
-            if (!U.ready()) return;
+            if (!U.ready() || mc.player.isPassenger() || !mc.player.horizontalCollision) return;
             if (++t < 4) return;
             t = 0;
+            AABB zone = mc.player.getBoundingBox().inflate(0.6);
             for (Entity e : mc.level.entitiesForRendering()) {
                 if (e.getType() != EntityType.ARMOR_STAND && e.getType() != EntityType.MINECART) continue;
-                if (mc.player.distanceTo(e) > 2.5) continue;
+                if (e == mc.player.getVehicle() || !e.getBoundingBox().intersects(zone)) continue;
                 U.attack(e);
                 return;
             }

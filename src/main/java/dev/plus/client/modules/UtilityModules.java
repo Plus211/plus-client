@@ -3,6 +3,7 @@ package dev.plus.client.modules;
 import dev.plus.client.core.Category;
 import dev.plus.client.core.Module;
 import dev.plus.client.core.Setting;
+import dev.plus.client.core.Slots;
 import dev.plus.client.util.U;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -119,6 +120,7 @@ public final class UtilityModules {
             prev = -1;
             eating = false;
             ticks = 0;
+            Slots.unlock(name);
         }
 
         @Override
@@ -127,8 +129,19 @@ public final class UtilityModules {
         }
 
         @Override
+        public void onWorldChange() {
+            prev = -1;
+            eating = false;
+            ticks = 0;
+        }
+
+        @Override
         public void onTick() {
-            if (!U.ready() || mc.screen != null) return;
+            if (!U.ready()) return;
+            if (mc.screen != null) {
+                if (eating) stop();
+                return;
+            }
             int food = mc.player.getFoodData().getFoodLevel();
             if (eating) {
                 if (++ticks > 45 || food >= 20) stop();
@@ -137,6 +150,7 @@ public final class UtilityModules {
             if (food > hunger.i() || mc.player.isUsingItem()) return;
             for (int i = 0; i < 9; i++) {
                 if (mc.player.getInventory().getItem(i).has(DataComponents.FOOD)) {
+                    if (!Slots.lock(name)) return;
                     prev = U.selected();
                     U.select(i);
                     mc.options.keyUse.setDown(true);
@@ -192,6 +206,11 @@ public final class UtilityModules {
         }
 
         @Override
+        public void onWorldChange() {
+            known.clear();
+        }
+
+        @Override
         public void onTick() {
             if (!U.ready()) return;
             if (++t < 10) return;
@@ -216,6 +235,11 @@ public final class UtilityModules {
 
         public HideScoreboard() {
             super("Hide Scoreboard", Category.UTILITY);
+        }
+
+        @Override
+        public void onWorldChange() {
+            saved = null; // Objective cu thuoc world cu, khong duoc dung lai
         }
 
         @Override
@@ -262,6 +286,7 @@ public final class UtilityModules {
         private final Setting delay = num("Delay", 10, 2, 40);
         private int slot;
         private int t;
+        private int orig = -1;
 
         public AhSell() {
             super("AH Sell", Category.DONUT);
@@ -271,11 +296,30 @@ public final class UtilityModules {
         public void onEnable() {
             slot = 0;
             t = 0;
+            orig = mc.player != null ? U.selected() : -1;
+        }
+
+        @Override
+        public void onDisable() {
+            if (orig >= 0 && mc.player != null) U.select(orig);
+            orig = -1;
+        }
+
+        @Override
+        public void onWorldChange() {
+            slot = 0;
+            t = 0;
+            orig = -1;
         }
 
         @Override
         public void onTick() {
             if (!U.ready() || mc.screen != null) return;
+            if (!Slots.lock(name)) {
+                toast("AH Sell: dang co module khac giu o hotbar");
+                setEnabled(false);
+                return;
+            }
             if (++t < delay.i()) return;
             t = 0;
             while (slot < 9 && mc.player.getInventory().getItem(slot).isEmpty()) slot++;

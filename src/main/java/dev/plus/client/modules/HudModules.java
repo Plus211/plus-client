@@ -92,6 +92,14 @@ public final class HudModules {
             private boolean pr;
 
             @Override
+            public void onWorldChange() {
+                left.clear();
+                right.clear();
+                pl = false;
+                pr = false;
+            }
+
+            @Override
             public void onTick() {
                 long n = System.currentTimeMillis();
                 boolean a = mc.options.keyAttack.isDown();
@@ -168,6 +176,11 @@ public final class HudModules {
             private boolean dead;
 
             @Override
+            public void onWorldChange() {
+                dead = false;
+            }
+
+            @Override
             public void onTick() {
                 boolean d = mc.player.isDeadOrDying();
                 if (d && !dead) deaths++;
@@ -185,6 +198,11 @@ public final class HudModules {
         l.add(new Hud("Combo Counter", 50, 62) {
             private int combo;
             private long last;
+
+            @Override
+            public void onWorldChange() {
+                combo = 0;
+            }
 
             @Override
             public void onAttack(Entity target) {
@@ -207,6 +225,11 @@ public final class HudModules {
         l.add(new Hud("Target HUD", 50, 74) {
             private LivingEntity last;
             private long seen;
+
+            @Override
+            public void onWorldChange() {
+                last = null;
+            }
 
             @Override
             public void onTick() {

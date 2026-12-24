@@ -60,6 +60,11 @@ public final class DonutModules {
         }
 
         @Override
+        public void onWorldChange() {
+            onDisable();
+        }
+
+        @Override
         public void onDisable() {
             found.clear();
             foundCol.clear();
@@ -108,6 +113,11 @@ public final class DonutModules {
 
         public CaveAnalyzer() {
             super("Cave Analyzer", Category.DONUT);
+        }
+
+        @Override
+        public void onWorldChange() {
+            onDisable();
         }
 
         @Override
@@ -174,6 +184,11 @@ public final class DonutModules {
 
         public StrongESP() {
             super("Strong ESP", Category.DONUT);
+        }
+
+        @Override
+        public void onWorldChange() {
+            onDisable();
         }
 
         @Override

@@ -2,7 +2,9 @@ package dev.plus.client;
 
 import dev.plus.client.core.Config;
 import dev.plus.client.core.Module;
+import dev.plus.client.core.Hooks;
 import dev.plus.client.core.ModuleManager;
+import dev.plus.client.core.Slots;
 import dev.plus.client.gui.ClickGui;
 import dev.plus.client.util.Draw;
 import net.fabricmc.api.ClientModInitializer;
@@ -54,7 +56,7 @@ public class PlusClient implements ClientModInitializer {
             Minecraft mc = Minecraft.getInstance();
             if (player == mc.player) {
                 for (Module m : modules.all) {
-                    if (!m.enabled) continue;
+                    if (!m.enabled || Slots.mustYield(m.name)) continue;
                     try {
                         m.onAttack(entity);
                     } catch (Throwable t) {
@@ -77,17 +79,62 @@ public class PlusClient implements ClientModInitializer {
         });
     }
 
+    private static Object lastLevel;
+    private static Object lastPlayer;
+    private static int hitboxTicks;
+    private static boolean hitboxWarned;
+    private static boolean swingWarned;
+
     private static void tick(Minecraft mc) {
-        if (mc.player == null || mc.level == null) return;
+        if (mc.player == null || mc.level == null) {
+            lastLevel = null;
+            lastPlayer = null;
+            return;
+        }
+        // Doi the gioi / dimension / respawn / vao lai server: moi module xoa state cu
+        if (mc.level != lastLevel || mc.player != lastPlayer) {
+            lastLevel = mc.level;
+            lastPlayer = mc.player;
+            Slots.reset();
+            for (Module m : modules.all) {
+                try {
+                    m.onWorldChange();
+                } catch (Throwable t) {
+                    t.printStackTrace();
+                }
+            }
+        }
+        mixinWatch(mc);
+
         for (Module m : modules.all) {
-            if (!m.enabled) continue;
+            if (!m.enabled || Slots.mustYield(m.name)) continue;
             try {
                 m.onTick();
             } catch (Throwable t) {
                 t.printStackTrace();
                 m.enabled = false;
+                Slots.unlock(m.name);
                 toast(m.name + " loi: " + t.getClass().getSimpleName() + " (xem latest.log)");
             }
+        }
+    }
+
+    /** Canh bao khi mixin khong duoc ap dung (mixin loi se chet im lang neu khong kiem tra). */
+    private static void mixinWatch(Minecraft mc) {
+        Module hb = modules.get("Hitbox");
+        if (hb != null && hb.enabled && !hitboxWarned) {
+            if (++hitboxTicks > 100 && Hooks.pickCalls == 0) {
+                hitboxWarned = true;
+                toast("Hitbox: mixin chua duoc ap dung (khong co tac dung)");
+            }
+        } else if (hb == null || !hb.enabled) {
+            hitboxTicks = 0;
+        }
+        Module sw = modules.get("Swing Hand");
+        if (sw != null && sw.enabled && !swingWarned && mc.player.swinging && mc.player.swingTime == 0
+                && Hooks.swingCalls == 0) {
+            swingWarned = true;
+            toast("Swing Hand: mixin chua duoc ap dung (khong co tac dung)");
         }
     }
 

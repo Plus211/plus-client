@@ -149,6 +149,11 @@ public final class EspModules {
         }
 
         @Override
+        public void onWorldChange() {
+            onDisable();
+        }
+
+        @Override
         public void onDisable() {
             found.clear();
             t = 999;

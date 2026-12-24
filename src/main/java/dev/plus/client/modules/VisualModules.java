@@ -148,6 +148,12 @@ public final class VisualModules {
         }
 
         @Override
+        public void onWorldChange() {
+            rings.clear();
+            wasGround = true;
+        }
+
+        @Override
         public void onTick() {
             if (mc.player == null) return;
             boolean og = mc.player.onGround();

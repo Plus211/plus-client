@@ -33,4 +33,9 @@ public class ModuleManager {
         for (Module m : all) if (m.category == c) out.add(m);
         return out;
     }
+
+    public Module get(String name) {
+        for (Module m : all) if (m.name.equals(name)) return m;
+        return null;
+    }
 }

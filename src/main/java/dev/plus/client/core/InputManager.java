@@ -14,6 +14,7 @@ public final class InputManager {
     private InputManager() {}
 
     public static void onKey(long window, int action, int key) {
+        Hooks.keyCalls++;
         try {
             Minecraft mc = Minecraft.getInstance();
             if (window != mc.getWindow().handle()) return;

@@ -3,6 +3,7 @@ package dev.plus.client.gui;
 import dev.plus.client.PlusClient;
 import dev.plus.client.core.Category;
 import dev.plus.client.core.Config;
+import dev.plus.client.core.Hooks;
 import dev.plus.client.core.Module;
 import dev.plus.client.core.Setting;
 import dev.plus.client.util.Draw;
@@ -75,6 +76,8 @@ public class ClickGui extends Screen {
     private boolean searchFocus;
     private boolean listening;
     private final long openedAt = System.currentTimeMillis();
+    private int keysSeen;
+    private boolean keyWarned;
 
     private double scrollList;
     private double scrollSet;
@@ -217,6 +220,12 @@ public class ClickGui extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int k = event.key();
+        // Mixin phim chay o cuoi keyPress nen sau phim thu 2 trong GUI bo dem phai > 0; neu van 0 la mixin chua ap dung
+        keysSeen++;
+        if (keysSeen >= 2 && Hooks.keyCalls == 0 && !keyWarned) {
+            keyWarned = true;
+            PlusClient.toast("Mixin phim chua duoc ap dung: RShift va phim tat khi dang choi co the khong chay");
+        }
         if (listening && selected != null) {
             if (k == GLFW.GLFW_KEY_ESCAPE) {
                 listening = false;
@@ -510,6 +519,14 @@ public class ClickGui extends Screen {
                     sy += 31;
                 }
             }
+            // dat lai cai dat mac dinh (khong dong vao phim tat)
+            if (sy + 22 > viewY && sy < viewY + viewH) {
+                Draw.rr(g, rx, sy, rw, 20, 6, 0xFF2A1A55);
+                String rs = "Dat lai mac dinh";
+                Draw.text(g, rs, rx + (rw - Draw.width(rs)) / 2, sy + 6, WHITE);
+                add(rx, sy, rw, 20, TAG_NONE, m::resetSettings);
+            }
+            sy += 23;
             setContent = sy + (int) scrollSet - viewY;
             clipTop = 0;
             clipBottom = h;

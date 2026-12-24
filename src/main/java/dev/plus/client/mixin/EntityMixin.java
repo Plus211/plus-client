@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class EntityMixin {
     @Inject(method = "getPickRadius", at = @At("HEAD"), cancellable = true)
     private void plus$hitbox(CallbackInfoReturnable<Float> cir) {
+        Hooks.pickCalls++;
         if (Hooks.hitbox <= 0) return;
         Entity self = (Entity) (Object) this;
         if (self instanceof Player && self != Minecraft.getInstance().player) {

@@ -6,6 +6,7 @@ public class Setting {
     public final double max;
     public final boolean bool;
     public final String[] modes;
+    public final double def;
     public double value;
 
     public Setting(String name, double def, double min, double max, boolean bool) {
@@ -14,11 +15,17 @@ public class Setting {
 
     public Setting(String name, double def, double min, double max, boolean bool, String[] modes) {
         this.name = name;
+        this.def = def;
         this.value = def;
         this.min = min;
         this.max = max;
         this.bool = bool;
         this.modes = modes;
+    }
+
+    /** Dua gia tri ve mac dinh. */
+    public void reset() {
+        value = def;
     }
 
     public boolean isMode() {

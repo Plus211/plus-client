@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class LivingEntityMixin {
     @Inject(method = "getCurrentSwingDuration", at = @At("HEAD"), cancellable = true)
     private void plus$swing(CallbackInfoReturnable<Integer> cir) {
+        Hooks.swingCalls++;
         if (Hooks.swingDuration > 0 && (Object) this == Minecraft.getInstance().player) {
             cir.setReturnValue(Hooks.swingDuration);
         }

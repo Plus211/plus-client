@@ -52,16 +52,28 @@ public abstract class Module {
         enabled = e;
         try {
             if (e) onEnable();
-            else onDisable();
+            else {
+                Slots.unlock(name);
+                onDisable();
+            }
         } catch (Throwable t) {
             enabled = false;
+            Slots.unlock(name);
             t.printStackTrace();
         }
+    }
+
+    /** Dua tat ca setting ve gia tri mac dinh (khong dong vao phim tat). */
+    public void resetSettings() {
+        for (Setting s : settings) s.reset();
     }
 
     protected void toast(String msg) {
         dev.plus.client.PlusClient.toast(msg);
     }
+
+    /** Goi cho MOI module (ke ca dang tat) khi doi the gioi / dimension / respawn / vao lai server. Dung de xoa state cu. */
+    public void onWorldChange() {}
 
     public void onEnable() {}
 

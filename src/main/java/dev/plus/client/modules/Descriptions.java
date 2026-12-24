@@ -20,19 +20,19 @@ public final class Descriptions {
         M.put("STap", "Bam S ngan sau moi don danh");
         M.put("TriggerBot", "Tu danh khi tam ngam tro vao muc tieu");
         M.put("Jump Reset", "Tu nhay khi bi danh de giam knockback");
-        M.put("Knockback Displacement", "Doi thu bay sang trai/phai khi ban danh");
+        M.put("Knockback Displacement", "Doi thu bay trai/phai khi ban danh + phan tich KB nhan duoc");
         M.put("Hover Totem", "Re chuot vao totem trong tui: dua len tay phu");
         M.put("Double Totem", "Luon giu totem o tay phu va o hotbar");
         M.put("Inv Totem", "Mo tui: tu dua totem vao tay phu");
         M.put("Auto Double Hand", "No totem thi tu doi totem hotbar sang tay phu");
         M.put("Key Pearl", "Bam la nem 1 ender pearl roi tu tat");
         M.put("Shield Breaker", "Doi sang riu va pha khien khi doi thu chan");
-        M.put("Anti Trap", "Dap armor stand / xe mo quanh ban de thoat bay");
+        M.put("Anti Trap", "Khi bi ket: dap armor stand / xe mo chan ban");
         M.put("Mace Change", "Tu doi sang mace density/breach khi danh");
         M.put("Auto Trap", "To nhen quanh doi thu roi bao ngoai bang block");
         M.put("Block Safe", "Dat block bao quanh ban de bao ve");
-        M.put("Auto Cart", "Ban cung xuong dat: dat ray + xe mo TNT");
-        M.put("Safe Anchor", "Anchor macro co dat them khoi phat sang do dame");
+        M.put("Bow Cart Macro", "Ban cung xuong dat: theo doi mui ten, dat ray + xe mo TNT");
+        M.put("Safe Anchor", "Anchor macro co kiem tra an toan + khoi phat sang chan");
         // Utility
         M.put("Scaffold", "Tu dat block duoi chan khi di chuyen");
         M.put("Auto Tool", "Tu chon cong cu dao nhanh nhat");
